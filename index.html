@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cube Runner — Advanced Edition</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --neon: #00f5ff;
+    --neon2: #ff006e;
+    --neon3: #aaff00;
+    --dark: #050a0f;
+    --panel: rgba(0,245,255,0.07);
+    --border: rgba(0,245,255,0.25);
+    --text: #c8f0ff;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background: var(--dark);
+    overflow: hidden;
+    font-family: 'Rajdhani', sans-serif;
+    color: var(--text);
+    cursor: none;
+  }
+  #gameCanvas { display:block; }
+
+  /* ── CUSTOM CURSOR ── */
+  #cursor {
+    position:fixed; width:16px; height:16px;
+    border:2px solid var(--neon); border-radius:50%;
+    pointer-events:none; z-index:9999;
+    transform:translate(-50%,-50%);
+    transition: width .1s, height .1s, opacity .2s;
+    box-shadow: 0 0 8px var(--neon);
+  }
+
+  /* ── HUD ── */
+  #hud {
+    position:fixed; top:0; left:0; right:0; bottom:0;
+    pointer-events:none; z-index:100;
+  }
+
+  /* top bar */
+  #topBar {
+    position:absolute; top:0; left:0; right:0;
+    display:flex; justify-content:space-between; align-items:center;
+    padding:16px 32px;
+    background: linear-gradient(to bottom, rgba(0,0,0,.6), transparent);
+  }
+  .hud-block { display:flex; flex-direction:column; align-items:center; }
+  .hud-label {
+    font-family:'Orbitron',monospace; font-size:9px; letter-spacing:3px;
+    color: rgba(0,245,255,.5); text-transform:uppercase;
+  }
+  .hud-val {
+    font-family:'Orbitron',monospace; font-size:28px; font-weight:900;
+    color: var(--neon); text-shadow: 0 0 20px var(--neon);
+    line-height:1;
+  }
+  .hud-val.best { color: var(--neon3); text-shadow: 0 0 20px var(--neon3); }
+  .hud-val.level { color: var(--neon2); text-shadow: 0 0 20px var(--neon2); }
+
+  /* speed bar */
+  #speedWrap {
+    position:absolute; bottom:24px; left:50%; transform:translateX(-50%);
+    display:flex; flex-direction:column; align-items:center; gap:4px;
+    pointer-events:none;
+  }
+  #speedLabel { font-family:'Orbitron'; font-size:8px; letter-spacing:3px; color:rgba(0,245,255,.4); }
+  #speedBar {
+    width:200px; height:4px; background:rgba(255,255,255,.1);
+    border-radius:2px; overflow:hidden;
+  }
+  #speedFill {
+    height:100%; width:0%;
+    background: linear-gradient(to right, var(--neon), var(--neon2));
+    box-shadow: 0 0 8px var(--neon);
+    transition: width .3s;
+  }
+
+  /* combo */
+  #combo {
+    position:absolute; top:100px; left:50%; transform:translateX(-50%);
+    font-family:'Orbitron'; font-size:22px; font-weight:900;
+    color: var(--neon3); text-shadow: 0 0 20px var(--neon3);
+    opacity:0; transition:opacity .3s;
+    text-align:center;
+  }
+
+  /* lives */
+  #lives {
+    position:absolute; top:24px; right:160px;
+    display:flex; gap:8px; align-items:center;
+  }
+  .life-dot {
+    width:10px; height:10px; border-radius:50%;
+    background: var(--neon2);
+    box-shadow: 0 0 8px var(--neon2);
+    transition: all .3s;
+  }
+  .life-dot.dead { background:#333; box-shadow:none; }
+
+  /* lane indicators */
+  #lanes {
+    position:absolute; bottom:60px; left:50%; transform:translateX(-50%);
+    display:flex; gap:16px;
+  }
+  .lane-dot {
+    width:8px; height:8px; border-radius:50%;
+    background: rgba(0,245,255,.2);
+    border: 1px solid rgba(0,245,255,.3);
+    transition: all .2s;
+  }
+  .lane-dot.active {
+    background:var(--neon);
+    box-shadow: 0 0 10px var(--neon);
+  }
+
+  /* ── SCREENS ── */
+  .screen {
+    position:fixed; inset:0;
+    display:flex; flex-direction:column;
+    align-items:center; justify-content:center;
+    background: rgba(5,10,15,.92);
+    backdrop-filter: blur(10px);
+    z-index:200;
+    transition: opacity .4s;
+  }
+  .screen.hidden { opacity:0; pointer-events:none; }
+
+  .game-title {
+    font-family:'Orbitron',monospace; font-size:clamp(36px,6vw,72px);
+    font-weight:900; letter-spacing:4px;
+    background: linear-gradient(135deg, var(--neon), var(--neon2));
+    -webkit-background-clip: text; -webkit-text-fill-color:transparent;
+    text-shadow: none; margin-bottom:8px;
+    filter: drop-shadow(0 0 20px var(--neon));
+  }
+  .game-subtitle {
+    font-family:'Rajdhani'; font-size:13px; letter-spacing:6px;
+    color: rgba(0,245,255,.5); text-transform:uppercase; margin-bottom:48px;
+  }
+
+  .btn {
+    font-family:'Orbitron'; font-size:13px; font-weight:700; letter-spacing:3px;
+    padding:14px 40px; border-radius:2px; border:none; cursor:pointer;
+    text-transform:uppercase; transition: all .2s;
+    pointer-events:all;
+  }
+  .btn-primary {
+    background: var(--neon); color:#000;
+    box-shadow: 0 0 20px rgba(0,245,255,.4), inset 0 0 20px rgba(255,255,255,.1);
+  }
+  .btn-primary:hover {
+    box-shadow: 0 0 40px rgba(0,245,255,.8), inset 0 0 20px rgba(255,255,255,.2);
+    transform: scale(1.04);
+  }
+  .btn-secondary {
+    background: transparent; color:var(--neon2);
+    border: 1px solid var(--neon2);
+    box-shadow: 0 0 10px rgba(255,0,110,.2);
+    margin-top:12px;
+  }
+  .btn-secondary:hover {
+    background: rgba(255,0,110,.1);
+    box-shadow: 0 0 20px rgba(255,0,110,.5);
+  }
+
+  /* stats grid */
+  .stats-grid {
+    display:grid; grid-template-columns:1fr 1fr; gap:16px;
+    margin:32px 0; width:300px;
+  }
+  .stat-box {
+    background: var(--panel); border:1px solid var(--border);
+    border-radius:4px; padding:16px; text-align:center;
+  }
+  .stat-box .val {
+    font-family:'Orbitron'; font-size:24px; font-weight:900;
+    color:var(--neon); text-shadow: 0 0 10px var(--neon);
+  }
+  .stat-box .lbl {
+    font-size:10px; letter-spacing:2px; color:rgba(255,255,255,.4);
+    text-transform:uppercase; margin-top:4px;
+  }
+
+  /* controls reference */
+  .controls-hint {
+    display:flex; gap:24px; margin-top:32px;
+  }
+  .key {
+    display:flex; flex-direction:column; align-items:center; gap:6px;
+  }
+  .key kbd {
+    font-family:'Orbitron'; font-size:11px;
+    background: rgba(0,245,255,.1); border:1px solid var(--border);
+    border-bottom:3px solid var(--border);
+    padding:6px 10px; border-radius:4px; color:var(--neon);
+    box-shadow: 0 0 8px rgba(0,245,255,.1);
+  }
+  .key span { font-size:10px; color:rgba(255,255,255,.3); letter-spacing:1px; }
+
+  /* level-up flash */
+  #levelUp {
+    position:fixed; inset:0; pointer-events:none;
+    display:flex; flex-direction:column;
+    align-items:center; justify-content:center;
+    z-index:150; opacity:0; transition:opacity .3s;
+  }
+  #levelUp .txt {
+    font-family:'Orbitron'; font-size:48px; font-weight:900;
+    color:var(--neon3); text-shadow:0 0 40px var(--neon3);
+  }
+  #levelUp .sub {
+    font-family:'Rajdhani'; font-size:16px; letter-spacing:4px;
+    color:rgba(255,255,255,.5);
+  }
+
+  /* damage flash */
+  #damageFlash {
+    position:fixed; inset:0; pointer-events:none; z-index:160;
+    background: radial-gradient(circle at 50% 50%, rgba(255,0,110,.3), transparent 70%);
+    opacity:0; transition:opacity .1s;
+  }
+
+  /* scanlines overlay */
+  #scanlines {
+    position:fixed; inset:0; pointer-events:none; z-index:90;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 3px,
+      rgba(0,0,0,.08) 3px,
+      rgba(0,0,0,.08) 4px
+    );
+    opacity:.5;
+  }
+
+  /* vignette */
+  #vignette {
+    position:fixed; inset:0; pointer-events:none; z-index:89;
+    background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,.7) 100%);
+  }
+
+  /* score popup */
+  .score-popup {
+    position:fixed; pointer-events:none; z-index:120;
+    font-family:'Orbitron'; font-size:18px; font-weight:700;
+    color:var(--neon3); text-shadow:0 0 10px var(--neon3);
+    animation: popUp .8s forwards;
+  }
+  @keyframes popUp {
+    0% { opacity:1; transform:translateY(0) scale(1); }
+    100% { opacity:0; transform:translateY(-60px) scale(1.4); }
+  }
+
+  /* game over specifics */
+  #gameOverScreen .title {
+    font-family:'Orbitron'; font-size:clamp(28px,5vw,56px);
+    font-weight:900; letter-spacing:6px;
+    color:var(--neon2); text-shadow:0 0 30px var(--neon2);
+    margin-bottom:8px;
+  }
+  #gameOverScreen .sub {
+    font-family:'Rajdhani'; font-size:14px; letter-spacing:4px;
+    color:rgba(255,255,255,.4); margin-bottom:0;
+  }
+</style>
+</head>
+<body>
+
+<div id="cursor"></div>
+<div id="scanlines"></div>
+<div id="vignette"></div>
+<div id="damageFlash"></div>
+
+<!-- ── START SCREEN ── -->
+<div class="screen" id="startScreen">
+  <div class="game-title">CUBE RUNNER</div>
+  <div class="game-subtitle">Advanced Edition &nbsp;·&nbsp; v2.0</div>
+  <div class="controls-hint">
+    <div class="key"><kbd>◀</kbd><span>LEFT</span></div>
+    <div class="key"><kbd>▶</kbd><span>RIGHT</span></div>
+    <div class="key"><kbd>▲</kbd><span>JUMP</span></div>
+    <div class="key"><kbd>A D W</kbd><span>ALT KEYS</span></div>
+  </div>
+  <br><br>
+  <button class="btn btn-primary" id="startBtn">LAUNCH GAME</button>
+  <p style="margin-top:20px;font-size:11px;letter-spacing:2px;color:rgba(255,255,255,.2);">3 LIVES · 5 LANES · ENDLESS MODE</p>
+</div>
+
+<!-- ── GAME OVER SCREEN ── -->
+<div class="screen hidden" id="gameOverScreen">
+  <div class="title">GAME OVER</div>
+  <div class="sub">RUNNER TERMINATED</div>
+  <div class="stats-grid">
+    <div class="stat-box"><div class="val" id="goScore">0</div><div class="lbl">Score</div></div>
+    <div class="stat-box"><div class="val" id="goBest" style="color:var(--neon3);text-shadow:0 0 10px var(--neon3)">0</div><div class="lbl">Best</div></div>
+    <div class="stat-box"><div class="val" id="goLevel" style="color:var(--neon2);text-shadow:0 0 10px var(--neon2)">1</div><div class="lbl">Level</div></div>
+    <div class="stat-box"><div class="val" id="goCombo">0</div><div class="lbl">Max Combo</div></div>
+  </div>
+  <button class="btn btn-primary" id="restartBtn">PLAY AGAIN</button>
+  <button class="btn btn-secondary" id="menuBtn">MAIN MENU</button>
+</div>
+
+<!-- ── HUD ── -->
+<div id="hud">
+  <div id="topBar">
+    <div class="hud-block">
+      <span class="hud-label">Score</span>
+      <span class="hud-val" id="scoreVal">0</span>
+    </div>
+    <div class="hud-block">
+      <span class="hud-label">Level</span>
+      <span class="hud-val level" id="levelVal">1</span>
+    </div>
+    <div class="hud-block">
+      <span class="hud-label">Best</span>
+      <span class="hud-val best" id="bestVal">0</span>
+    </div>
+  </div>
+  <div id="lives"></div>
+  <div id="combo"></div>
+  <div id="lanes">
+    <div class="lane-dot"></div>
+    <div class="lane-dot"></div>
+    <div class="lane-dot active"></div>
+    <div class="lane-dot"></div>
+    <div class="lane-dot"></div>
+  </div>
+  <div id="speedWrap">
+    <div id="speedLabel">VELOCITY</div>
+    <div id="speedBar"><div id="speedFill"></div></div>
+  </div>
+</div>
+
+<!-- ── LEVEL UP FLASH ── -->
+<div id="levelUp">
+  <div class="txt">LEVEL UP</div>
+  <div class="sub" id="levelUpSub"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════
+//  CUBE RUNNER — ADVANCED EDITION
+//  Features: 5 lanes, 3 lives, jump mechanic, coin system,
+//  power-ups, dynamic difficulty, combo multiplier,
+//  neon visual FX, particle explosions, level progression
+// ═══════════════════════════════════════════════════════
+
+// ── CONFIG ──────────────────────────────────────────────
+const CFG = {
+  LANES: 5,
+  LANE_WIDTH: 2.2,
+  BASE_SPEED: 0.22,
+  SPEED_INC: 0.012,      // per level
+  MAX_SPEED: 0.9,
+  SCORE_PER_OBS: 10,
+  SCORE_PER_COIN: 5,
+  LIVES: 3,
+  JUMP_VELOCITY: 0.22,
+  GRAVITY: 0.012,
+  LEVEL_EVERY: 15,       // obstacles passed
+  INVINCIBLE_MS: 1800,
+  OBS_COUNT: 30,
+  COIN_COUNT: 20,
+  POWERUP_COUNT: 5,
+};
+
+// ── STATE ────────────────────────────────────────────────
+let state = {
+  running: false,
+  score: 0, best: +localStorage.getItem('crBest')||0,
+  lives: CFG.LIVES, level: 1,
+  speed: CFG.BASE_SPEED,
+  lane: 2,               // 0‥4
+  vy: 0, onGround: true,
+  invincible: false, invTimer: 0,
+  combo: 0, maxCombo: 0,
+  obsPassed: 0,
+  animId: null,
+  powerup: null, powerupTimer: 0,
+};
+
+// ── THREE SETUP ──────────────────────────────────────────
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x050a0f, 0.025);
+
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 400);
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+document.body.appendChild(renderer.domElement);
+renderer.domElement.id = 'gameCanvas';
+
+// ── LIGHTS ──────────────────────────────────────────────
+const ambLight = new THREE.AmbientLight(0x1a2a3a, 2);
+scene.add(ambLight);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+dirLight.position.set(5,14,5);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.width = 2048;
+dirLight.shadow.mapSize.height = 2048;
+dirLight.shadow.camera.near = 0.1;
+dirLight.shadow.camera.far = 300;
+dirLight.shadow.camera.left = -20;
+dirLight.shadow.camera.right = 20;
+dirLight.shadow.camera.top = 20;
+dirLight.shadow.camera.bottom = -20;
+scene.add(dirLight);
+
+// Neon point lights
+const neonL = new THREE.PointLight(0x00f5ff, 2, 20);
+const neonR = new THREE.PointLight(0xff006e, 2, 20);
+scene.add(neonL, neonR);
+
+// ── TRACK ────────────────────────────────────────────────
+const TRACK_W = (CFG.LANES * CFG.LANE_WIDTH) + 2;
+const trackGeo = new THREE.PlaneGeometry(TRACK_W, 800);
+const trackMat = new THREE.MeshStandardMaterial({
+  color: 0x0a1520, roughness:0.8, metalness:0.2,
+});
+const track = new THREE.Mesh(trackGeo, trackMat);
+track.rotation.x = -Math.PI/2;
+track.receiveShadow = true;
+scene.add(track);
+
+// lane lines
+for(let i=0; i<=CFG.LANES; i++){
+  const x = -TRACK_W/2 + i*CFG.LANE_WIDTH;
+  const lineGeo = new THREE.PlaneGeometry(0.04, 800);
+  const lineMat = new THREE.MeshBasicMaterial({
+    color: 0x00f5ff, transparent:true, opacity:0.12
+  });
+  const line = new THREE.Mesh(lineGeo, lineMat);
+  line.rotation.x = -Math.PI/2;
+  line.position.set(x, 0.01, 0);
+  scene.add(line);
+}
+
+// edge walls (neon rails)
+[-1,1].forEach(side=>{
+  const wallGeo = new THREE.BoxGeometry(0.15, 1.2, 800);
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: side>0 ? 0x00f5ff : 0xff006e,
+    emissive: side>0 ? 0x00f5ff : 0xff006e,
+    emissiveIntensity: 0.5,
+    roughness:0.2,
+  });
+  const wall = new THREE.Mesh(wallGeo, wallMat);
+  wall.position.set(side*(TRACK_W/2+0.1), 0.6, 0);
+  scene.add(wall);
+});
+
+// ── PLAYER ──────────────────────────────────────────────
+const playerGeo = new THREE.BoxGeometry(1,1,1);
+const playerMat = new THREE.MeshStandardMaterial({
+  color:0xff006e, emissive:0xff006e, emissiveIntensity:0.3,
+  roughness:0.3, metalness:0.6,
+});
+const player = new THREE.Mesh(playerGeo, playerMat);
+player.position.set(0, 0.5, 0);
+player.castShadow = true;
+scene.add(player);
+
+// player trail
+const TRAIL_LEN = 12;
+const trailMeshes = [];
+for(let i=0; i<TRAIL_LEN; i++){
+  const tgeo = new THREE.BoxGeometry(1*(1-i/TRAIL_LEN)*0.9, 1*(1-i/TRAIL_LEN)*0.9, 0.2);
+  const tmat = new THREE.MeshBasicMaterial({
+    color:0xff006e, transparent:true, opacity:(1-i/TRAIL_LEN)*0.3
+  });
+  const tm = new THREE.Mesh(tgeo, tmat);
+  scene.add(tm);
+  trailMeshes.push({ mesh:tm, pos:[] });
+}
+
+// ── HELPERS ─────────────────────────────────────────────
+function laneX(l){ return -TRACK_W/2 + CFG.LANE_WIDTH/2 + l*CFG.LANE_WIDTH; }
+
+// ── OBSTACLES ───────────────────────────────────────────
+const obsTypes = [
+  { w:1, h:1, d:1, color:0x111111, emissive:0x220000 },         // single
+  { w:2.2, h:1, d:1, color:0x111111, emissive:0x002200 },       // wide (2 lanes)
+  { w:1, h:2, d:1, color:0x111111, emissive:0x000022 },         // tall
+  { w:1, h:0.5, d:1, color:0x333300, emissive:0x111100 },       // low (jumpable)
+];
+const obstacles = [];
+for(let i=0;i<CFG.OBS_COUNT;i++){
+  const t = obsTypes[Math.floor(Math.random()*obsTypes.length)];
+  const geo = new THREE.BoxGeometry(t.w, t.h, t.d);
+  const mat = new THREE.MeshStandardMaterial({
+    color:t.color, emissive:t.emissive, emissiveIntensity:1,
+    roughness:0.2, metalness:0.8,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = true;
+  m.userData = { passed:false, type:t, id:i };
+  resetObstacle(m, i);
+  obstacles.push(m);
+  scene.add(m);
+}
+
+function resetObstacle(m, idx){
+  const t = obsTypes[Math.floor(Math.random()*obsTypes.length)];
+  m.userData.type = t;
+  m.userData.passed = false;
+  // update geometry scale
+  m.scale.set(t.w, t.h, t.d);
+  const lane = Math.floor(Math.random()*CFG.LANES);
+  m.position.set(laneX(lane), t.h/2, -40*(idx%CFG.OBS_COUNT+5) - Math.random()*20);
+}
+
+// ── COINS ────────────────────────────────────────────────
+const coins = [];
+const coinGeo = new THREE.TorusGeometry(0.3, 0.08, 8, 20);
+const coinMat = new THREE.MeshStandardMaterial({
+  color:0xffd700, emissive:0xffa500, emissiveIntensity:0.6,
+  roughness:0.1, metalness:1,
+});
+for(let i=0;i<CFG.COIN_COUNT;i++){
+  const c = new THREE.Mesh(coinGeo, coinMat);
+  c.userData = { collected:false };
+  resetCoin(c, i);
+  coins.push(c);
+  scene.add(c);
+}
+function resetCoin(c, idx){
+  c.userData.collected = false;
+  c.visible = true;
+  const lane = Math.floor(Math.random()*CFG.LANES);
+  c.position.set(laneX(lane), 0.7+Math.random()*0.8, -15*(idx%CFG.COIN_COUNT+3)-Math.random()*10);
+  c.rotation.y = Math.random()*Math.PI*2;
+}
+
+// ── POWER-UPS ────────────────────────────────────────────
+const puTypes = ['shield','speed','magnet'];
+const powerups = [];
+for(let i=0;i<CFG.POWERUP_COUNT;i++){
+  const geo = new THREE.OctahedronGeometry(0.4);
+  const mat = new THREE.MeshStandardMaterial({
+    color:0x00f5ff, emissive:0x00f5ff, emissiveIntensity:0.8,
+    roughness:0, metalness:1, wireframe:false,
+  });
+  const pu = new THREE.Mesh(geo, mat);
+  pu.userData = { collected:false, type: puTypes[i%puTypes.length] };
+  resetPowerup(pu, i);
+  powerups.push(pu);
+  scene.add(pu);
+}
+function resetPowerup(pu, idx){
+  pu.userData.collected = false;
+  pu.visible = true;
+  const lane = Math.floor(Math.random()*CFG.LANES);
+  pu.position.set(laneX(lane), 1.0, -80*(idx+1)-Math.random()*30);
+}
+
+// ── PARTICLES ────────────────────────────────────────────
+const particles = [];
+function spawnParticles(pos, color=0xff006e, count=18){
+  for(let i=0;i<count;i++){
+    const geo = new THREE.BoxGeometry(0.15,0.15,0.15);
+    const mat = new THREE.MeshBasicMaterial({ color });
+    const p = new THREE.Mesh(geo, mat);
+    p.position.copy(pos);
+    p.userData = {
+      vx:(Math.random()-.5)*.3,
+      vy:Math.random()*.3+.05,
+      vz:(Math.random()-.5)*.3,
+      life:1, dead:false
+    };
+    scene.add(p);
+    particles.push(p);
+  }
+}
+function updateParticles(){
+  for(let i=particles.length-1;i>=0;i--){
+    const p = particles[i];
+    if(p.userData.dead){ scene.remove(p); particles.splice(i,1); continue; }
+    p.position.x += p.userData.vx;
+    p.position.y += p.userData.vy;
+    p.position.z += p.userData.vz;
+    p.userData.vy -= 0.015;
+    p.userData.life -= 0.04;
+    p.material.opacity = p.userData.life;
+    p.material.transparent = true;
+    if(p.userData.life<=0) p.userData.dead = true;
+  }
+}
+
+// ── BACKGROUND STARS ─────────────────────────────────────
+const starGeo = new THREE.BufferGeometry();
+const starVerts = [];
+for(let i=0;i<2000;i++){
+  starVerts.push((Math.random()-0.5)*400, Math.random()*80+5, (Math.random()-0.5)*600);
+}
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starVerts,3));
+const starMat = new THREE.PointsMaterial({color:0xffffff, size:0.15, transparent:true, opacity:0.6});
+const stars = new THREE.Points(starGeo, starMat);
+scene.add(stars);
+
+// ── CAMERA ───────────────────────────────────────────────
+camera.position.set(0, 5, 10);
+camera.lookAt(player.position);
+let camShake = 0;
+
+// ── INPUT ────────────────────────────────────────────────
+const keys = {};
+document.addEventListener('keydown', e=>{
+  if(!state.running) return;
+  if(['ArrowLeft','a','A'].includes(e.key)){
+    if(state.lane > 0){ state.lane--; updateLaneDots(); }
+  }
+  if(['ArrowRight','d','D'].includes(e.key)){
+    if(state.lane < CFG.LANES-1){ state.lane++; updateLaneDots(); }
+  }
+  if(['ArrowUp','w','W',' '].includes(e.key)){
+    if(state.onGround){
+      state.vy = CFG.JUMP_VELOCITY;
+      state.onGround = false;
+    }
+  }
+  e.preventDefault();
+},{passive:false});
+
+// Touch swipe
+let touchX=0, touchY=0;
+document.addEventListener('touchstart', e=>{ touchX=e.touches[0].clientX; touchY=e.touches[0].clientY; });
+document.addEventListener('touchend', e=>{
+  if(!state.running) return;
+  const dx = e.changedTouches[0].clientX - touchX;
+  const dy = e.changedTouches[0].clientY - touchY;
+  if(Math.abs(dx)>Math.abs(dy)){
+    if(dx<-30 && state.lane>0){ state.lane--; updateLaneDots(); }
+    if(dx>30 && state.lane<CFG.LANES-1){ state.lane++; updateLaneDots(); }
+  } else {
+    if(dy<-40 && state.onGround){ state.vy=CFG.JUMP_VELOCITY; state.onGround=false; }
+  }
+});
+
+// custom cursor
+const cursorEl = document.getElementById('cursor');
+document.addEventListener('mousemove', e=>{
+  cursorEl.style.left = e.clientX+'px';
+  cursorEl.style.top = e.clientY+'px';
+});
+
+// ── HUD HELPERS ──────────────────────────────────────────
+function buildLives(){
+  const el = document.getElementById('lives');
+  el.innerHTML='';
+  for(let i=0;i<CFG.LIVES;i++){
+    const d = document.createElement('div');
+    d.className = 'life-dot' + (i>=state.lives?' dead':'');
+    el.appendChild(d);
+  }
+}
+function updateLaneDots(){
+  document.querySelectorAll('.lane-dot').forEach((d,i)=>{
+    d.classList.toggle('active', i===state.lane);
+  });
+}
+function updateHUD(){
+  document.getElementById('scoreVal').textContent = state.score;
+  document.getElementById('levelVal').textContent = state.level;
+  document.getElementById('bestVal').textContent = state.best;
+  const pct = Math.min(100, ((state.speed-CFG.BASE_SPEED)/(CFG.MAX_SPEED-CFG.BASE_SPEED))*100);
+  document.getElementById('speedFill').style.width = pct+'%';
+}
+function showCombo(n){
+  const el = document.getElementById('combo');
+  if(n>=3){
+    el.textContent = `×${n} COMBO!`;
+    el.style.opacity=1;
+    clearTimeout(el._t);
+    el._t = setTimeout(()=>el.style.opacity=0, 900);
+  }
+}
+
+// ── SCORE POPUP ──────────────────────────────────────────
+function scorePopup(pts){
+  const el = document.createElement('div');
+  el.className = 'score-popup';
+  el.textContent = '+'+pts;
+  el.style.left = (innerWidth/2 + (Math.random()-0.5)*80)+'px';
+  el.style.top = (innerHeight*0.4)+'px';
+  document.body.appendChild(el);
+  setTimeout(()=>el.remove(), 850);
+}
+
+// ── POWERUP LOGIC ────────────────────────────────────────
+const puColors = { shield:0x00f5ff, speed:0xaaff00, magnet:0xff006e };
+function activatePowerup(type){
+  state.powerup = type;
+  state.powerupTimer = 300;
+  // visual
+  if(type==='shield'){
+    playerMat.color.setHex(0x00f5ff);
+    playerMat.emissive.setHex(0x00f5ff);
+    state.invincible = true;
+  } else if(type==='speed'){
+    playerMat.color.setHex(0xaaff00);
+    playerMat.emissive.setHex(0xaaff00);
+  } else if(type==='magnet'){
+    playerMat.color.setHex(0xff00ff);
+    playerMat.emissive.setHex(0xff00ff);
+  }
+}
+function deactivatePowerup(){
+  state.powerup = null;
+  state.invincible = false;
+  playerMat.color.setHex(0xff006e);
+  playerMat.emissive.setHex(0xff006e);
+}
+
+// ── LEVEL UP ─────────────────────────────────────────────
+function triggerLevelUp(){
+  state.level++;
+  state.speed = Math.min(CFG.MAX_SPEED, CFG.BASE_SPEED + (state.level-1)*CFG.SPEED_INC);
+  const el = document.getElementById('levelUp');
+  document.getElementById('levelUpSub').textContent = `LEVEL ${state.level} — SPEED ×${state.speed.toFixed(2)}`;
+  el.style.opacity=1;
+  setTimeout(()=>el.style.opacity=0, 1400);
+}
+
+// ── COLLISION ────────────────────────────────────────────
+function checkCollisions(){
+  // obstacles
+  obstacles.forEach(obs=>{
+    const t = obs.userData.type;
+    const dx = Math.abs(player.position.x - obs.position.x);
+    const dy = Math.abs(player.position.y - obs.position.y);
+    const dz = Math.abs(player.position.z - obs.position.z);
+    const hw = (t.w*obs.scale.x)/2 + 0.5;
+    const hh = (t.h*obs.scale.y)/2 + 0.5;
+    const hz = (t.d*obs.scale.z)/2 + 0.5;
+
+    if(dx<hw && dy<hh && dz<hz){
+      if(!state.invincible){
+        hitPlayer(obs.position.clone());
+      }
+    }
+    if(!obs.userData.passed && obs.position.z > player.position.z+1){
+      obs.userData.passed = true;
+      state.obsPassed++;
+      const pts = CFG.SCORE_PER_OBS * (state.combo>=3 ? 2 : 1);
+      state.score += pts;
+      state.combo++;
+      state.maxCombo = Math.max(state.maxCombo, state.combo);
+      scorePopup(pts);
+      showCombo(state.combo);
+      if(state.obsPassed % CFG.LEVEL_EVERY === 0) triggerLevelUp();
+    }
+    if(obs.position.z > player.position.z+20){
+      const newIdx = obs.userData.id;
+      resetObstacle(obs, newIdx);
+      obs.position.z = player.position.z - 180 - Math.random()*40;
+    }
+  });
+
+  // coins
+  coins.forEach((c,i)=>{
+    if(c.userData.collected) return;
+    // magnet
+    let dx = player.position.x-c.position.x;
+    let dz = player.position.z-c.position.z;
+    const distSq = dx*dx+dz*dz;
+    if(state.powerup==='magnet' && distSq < 25){
+      const dist = Math.sqrt(distSq)+0.01;
+      c.position.x += (dx/dist)*0.3;
+      c.position.z += (dz/dist)*0.3;
+    }
+    if(Math.abs(dx)<0.9 && Math.abs(c.position.y-player.position.y)<1 && Math.abs(dz)<0.9){
+      c.userData.collected=true; c.visible=false;
+      state.score += CFG.SCORE_PER_COIN;
+      state.combo++;
+      state.maxCombo = Math.max(state.maxCombo, state.combo);
+      scorePopup(CFG.SCORE_PER_COIN);
+      showCombo(state.combo);
+      spawnParticles(c.position.clone(), 0xffd700, 10);
+    }
+    if(c.position.z > player.position.z+20){
+      resetCoin(c, i);
+      c.position.z = player.position.z - 100 - Math.random()*40;
+    }
+  });
+
+  // power-ups
+  powerups.forEach((pu,i)=>{
+    if(pu.userData.collected) return;
+    const dx = Math.abs(player.position.x-pu.position.x);
+    const dy = Math.abs(player.position.y-pu.position.y);
+    const dz = Math.abs(player.position.z-pu.position.z);
+    if(dx<1 && dy<1 && dz<1){
+      pu.userData.collected=true; pu.visible=false;
+      activatePowerup(pu.userData.type);
+      spawnParticles(pu.position.clone(), puColors[pu.userData.type], 20);
+    }
+    if(pu.position.z > player.position.z+20){
+      resetPowerup(pu, i);
+      pu.position.z = player.position.z - 200 - Math.random()*60;
+    }
+  });
+}
+
+function hitPlayer(pos){
+  state.lives--;
+  state.combo = 0;
+  buildLives();
+  spawnParticles(pos, 0xff006e, 25);
+  camShake = 20;
+  // damage flash
+  const f = document.getElementById('damageFlash');
+  f.style.opacity=0.9;
+  setTimeout(()=>f.style.opacity=0, 200);
+  // brief invincibility
+  state.invincible = true;
+  state.invTimer = CFG.INVINCIBLE_MS;
+  if(state.lives <= 0){
+    endGame();
+  }
+}
+
+// ── GAME LOOP ────────────────────────────────────────────
+function animate(){
+  state.animId = requestAnimationFrame(animate);
+  if(!state.running) return;
+
+  const now = performance.now();
+  const baseSpeed = state.powerup==='speed' ? state.speed*1.6 : state.speed;
+
+  // player move along z
+  player.position.z -= baseSpeed;
+
+  // jump
+  if(!state.onGround){
+    player.position.y += state.vy;
+    state.vy -= CFG.GRAVITY;
+    if(player.position.y <= 0.5){ player.position.y=0.5; state.onGround=true; state.vy=0; }
+  }
+
+  // lane lerp
+  const targetX = laneX(state.lane);
+  player.position.x += (targetX - player.position.x) * 0.18;
+
+  // player rotation
+  player.rotation.x -= baseSpeed * 0.8;
+  player.rotation.z += (targetX - player.position.x) * 0.05;
+
+  // trail
+  trailMeshes.forEach((t,i)=>{
+    t.mesh.position.set(
+      player.position.x * (1 - i*0.04),
+      player.position.y,
+      player.position.z + (i+1)*0.4
+    );
+    t.mesh.rotation.copy(player.rotation);
+  });
+
+  // neon lights follow player
+  neonL.position.set(player.position.x-3, 2, player.position.z-2);
+  neonR.position.set(player.position.x+3, 2, player.position.z-2);
+
+  // obstacle / coin z follow player
+  obstacles.forEach(o=> o.position.z += baseSpeed);
+  coins.forEach(c=>{ if(!c.userData.collected){ c.position.z += baseSpeed; c.rotation.y+=0.04; } });
+  powerups.forEach(p=>{ if(!p.userData.collected){ p.position.z += baseSpeed; p.rotation.y+=0.06; p.position.y=1+Math.sin(now*0.003)*0.15; } });
+
+  // invincibility timer
+  if(state.invincible && !state.powerup){
+    state.invTimer -= 16;
+    player.visible = Math.floor(now/100)%2===0;
+    if(state.invTimer<=0){ state.invincible=false; player.visible=true; }
+  }
+
+  // powerup timer
+  if(state.powerup){
+    state.powerupTimer--;
+    if(state.powerupTimer<=0) deactivatePowerup();
+  }
+
+  // camera
+  const camTargetZ = player.position.z + 9;
+  const camTargetY = 5 + (player.position.y-0.5)*0.4;
+  camera.position.z += (camTargetZ - camera.position.z)*0.12;
+  camera.position.y += (camTargetY - camera.position.y)*0.1;
+  camera.position.x += (player.position.x - camera.position.x)*0.1;
+  if(camShake>0){
+    camera.position.x += (Math.random()-.5)*0.3;
+    camera.position.y += (Math.random()-.5)*0.2;
+    camShake--;
+  }
+  camera.lookAt(player.position);
+
+  updateParticles();
+  checkCollisions();
+  updateHUD();
+
+  // best
+  if(state.score > state.best){
+    state.best = state.score;
+    localStorage.setItem('crBest', state.best);
+  }
+
+  renderer.render(scene, camera);
+}
+
+// ── GAME CONTROL ─────────────────────────────────────────
+function startGame(){
+  // reset state
+  state.running = true;
+  state.score = 0; state.lives = CFG.LIVES; state.level = 1;
+  state.speed = CFG.BASE_SPEED; state.lane = 2;
+  state.vy = 0; state.onGround = true;
+  state.invincible = false; state.invTimer = 0;
+  state.combo = 0; state.maxCombo = 0;
+  state.obsPassed = 0; state.powerup = null;
+
+  // reset visuals
+  player.position.set(laneX(2), 0.5, 0);
+  player.visible = true;
+  playerMat.color.setHex(0xff006e);
+  playerMat.emissive.setHex(0xff006e);
+  obstacles.forEach((o,i)=>resetObstacle(o,i));
+  coins.forEach((c,i)=>resetCoin(c,i));
+  powerups.forEach((p,i)=>resetPowerup(p,i));
+
+  buildLives();
+  updateLaneDots();
+  updateHUD();
+  document.getElementById('startScreen').classList.add('hidden');
+  document.getElementById('gameOverScreen').classList.add('hidden');
+  animate();
+}
+
+function endGame(){
+  state.running = false;
+  cancelAnimationFrame(state.animId);
+  // show game over
+  document.getElementById('goScore').textContent = state.score;
+  document.getElementById('goBest').textContent = state.best;
+  document.getElementById('goLevel').textContent = state.level;
+  document.getElementById('goCombo').textContent = state.maxCombo;
+  setTimeout(()=>{
+    document.getElementById('gameOverScreen').classList.remove('hidden');
+  }, 600);
+}
+
+// ── BUTTONS ──────────────────────────────────────────────
+document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('restartBtn').addEventListener('click', startGame);
+document.getElementById('menuBtn').addEventListener('click', ()=>{
+  document.getElementById('gameOverScreen').classList.add('hidden');
+  document.getElementById('startScreen').classList.remove('hidden');
+});
+
+// ── RESIZE ───────────────────────────────────────────────
+window.addEventListener('resize',()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// Initial render
+renderer.render(scene, camera);
+</script>
+</body>
+</html>
